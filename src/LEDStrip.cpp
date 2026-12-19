@@ -34,7 +34,7 @@ void LEDStrip::flash(uint8_t minFlashes, uint8_t maxFlashes)
 	int r = random(40, 80);
 	int g = random(10, 25);
 	int b = random(0, 10);
-	int w = 50; // todo unused variable
+	int w = 50; // todo unused variable  ; leave for now. may want to test visual differences 
 
 	for (int i = 0; i < flashCount; ++i)
 	{

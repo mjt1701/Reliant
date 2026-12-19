@@ -57,8 +57,8 @@ const unsigned long mp3File3_2Delay = 27000; // Trigger delay after File start f
 const unsigned long mp3File4_1Delay = 3000;	 // Trigger delay after File start for next action
 const unsigned long mp3File4_2Delay = 4000;	 // Trigger delay after File start for next action
 
-unsigned long mp3s1Time;	   // Time that mp3 file 1 starts  // ? needed  replaced by imm above
-unsigned long mp3s2Time;	   // Time that mp3 file 2 starts   // ? needed replaced by imm above
+unsigned long mp3s1Time;	   // Time that mp3 file 1 starts  // todo remove, replaced by imm above
+unsigned long mp3s2Time;	   // Time that mp3 file 2 starts   // todo remove, replaced by imm above
 uint8_t ledNextTurnOffNum = 0; // LED number to turn off in shielddown sequence
 unsigned long buttonPressTime; // Time when button pressed
 unsigned long ledOffTime;	   // Time when previous LED turned off
@@ -81,7 +81,7 @@ enum shieldStates
 	buttonPressFile4, // 13 wait for button press to start File 4
 	fullScene,		  // 14 do full scene with no additional button pushes
 	SET_VOLUME        // 15 special case to set volume
-//	waitToStartAgain  // 15 reset and start over  // ? what to do here
+//	waitToStartAgain  // 15 reset and start over  // todo ? what to do here
 };
 
 enum shieldStates shldState = initial; // = initial;

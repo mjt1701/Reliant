@@ -1,28 +1,10 @@
 /*
- NN   N  EEEEE  IIIII  L
- N N  N  E        I    L
- N  N N  EEEE     I    L
- N  N N  E        I    L
- N   NN  EEEEE  IIIII  LLLLL
-
   Relent shields
   Lights set of WS2812 RGBW LEDs to re-enact the relient shields going down
 
-  this is the version for Neil (Matt version not created yet)
+https://github.com/mjt1701/Reliant.git
+
   My Matt Troha
-
-moved code to  initializeLEDstrips()
-
-moved code to PlatfomrIO
-
-refactor to add OOP for led strips and sound
- 
-added volume control basic
-
-addded eeprom for volume level storage
-
-added light flash during volume level change
-
 
 */
 
@@ -77,7 +59,7 @@ void loop()
 	switch (shldState)
 	{
 
-	case initial: //  anything that needs done at turn on //todo remove initial state
+	case initial: //  anything that needs done at turn on //todo change to led fades
 		shldState = buttonPressFile1;
 		Serial.println(shldState);
 
@@ -133,7 +115,7 @@ void loop()
 
 	case cueShieldsUp: // wait for time to start shields up
 	{
-		// TODO  does button press need to wait for mp3-1 to complete?
+		// TODO  does button press need to wait for mp3-1 to complete?  // TODO: Should progression to File 2 wait for File 1 playback to finish?
 
 		if (millis() - buttonPressTime > mp3File2Delay)
 		{
@@ -181,7 +163,7 @@ void loop()
 
 	case cueShieldsDown: //  * add comment
 	{
-		if (millis() - buttonPressTime > mp3File3_1Delay) // is it time tostart shields down
+		if (millis() - buttonPressTime > mp3File3_1Delay) // is it time to start shields down
 		{
 			ledOffTime = millis();
 			shldState = shieldsDown;
