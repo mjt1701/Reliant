@@ -1,9 +1,11 @@
+
 #include <Arduino.h>
 #include "ButtonHandler.h"
 
 ButtonHandler::ButtonHandler(uint8_t pin) : pin(pin)
 {
     pinMode(pin, INPUT_PULLUP);
+
     currentStableState = digitalRead(pin);
     lastStableState = currentStableState;
 }
@@ -13,52 +15,50 @@ void ButtonHandler::update()
     bool reading = digitalRead(pin);
     unsigned long currentTime = millis();
 
+    // Detect a change in the raw input.
     if (reading != currentStableState)
     {
         lastDebounceTime = currentTime;
         currentStableState = reading;
     }
 
-    if ((currentTime - lastDebounceTime) > debounceDelay)
+    // Accept the new state after the debounce interval.
+    if ((currentTime - lastDebounceTime) >= debounceDelay)
     {
         if (currentStableState != lastStableState)
         {
             lastStableState = currentStableState;
 
-            if (currentStableState == LOW)
+            if (lastStableState == LOW)
             {
-                // Button just pressed
-                Serial.println("Debounced State Changed: PRESSED");
+                // Button pressed.
                 pressStartTime = currentTime;
-                longPressStarted = false;
             }
             else
             {
-                // Button just released
-                Serial.println("Debounced State Changed: RELEASED");
+                // Button released. Classify the completed press.
                 unsigned long pressDuration = currentTime - pressStartTime;
 
-                if (pressDuration > 1000)
+                if (pressDuration < shortPressMax)
                 {
-                    longPressReleased = true;
-                    Serial.println("Long press released");
+                    shortPressReported = true;
+                }
+                else if (pressDuration < longPressMax)
+                {
+                    longPressReported = true;
                 }
                 else
                 {
-                    shortPressReported = true;
-                    Serial.println("Short press detected");
+                    veryLongPressReported = true;
                 }
             }
         }
-        else if (currentStableState == LOW)
-        {
-            if (!longPressStarted && (currentTime - pressStartTime >= longPressDuration))
-            {
-                longPressStarted = true;
-                Serial.println("Long press started");
-            }
-        }
     }
+}
+
+bool ButtonHandler::isPressed()
+{
+    return lastStableState == LOW;
 }
 
 bool ButtonHandler::wasShortPressed()
@@ -68,32 +68,35 @@ bool ButtonHandler::wasShortPressed()
         shortPressReported = false;
         return true;
     }
+
+    return false;
+}
+
+bool ButtonHandler::wasLongPressed()
+{
+    if (longPressReported)
+    {
+        longPressReported = false;
+        return true;
+    }
+
+    return false;
+}
+
+bool ButtonHandler::wasVeryLongPressed()
+{
+    if (veryLongPressReported)
+    {
+        veryLongPressReported = false;
+        return true;
+    }
+
     return false;
 }
 
 void ButtonHandler::reset()
 {
     shortPressReported = false;
-    longPressReleased = false;
-    longPressStarted = false;
-}
-
-bool ButtonHandler::wasLongPressStart()
-{
-    if (longPressStarted)
-    {
-        longPressStarted = false;
-        return true;
-    }
-    return false;
-}
-
-bool ButtonHandler::wasLongPressed()
-{
-    if (longPressReleased)
-    {
-        longPressReleased = false;
-        return true;
-    }
-    return false;
+    longPressReported = false;
+    veryLongPressReported = false;
 }

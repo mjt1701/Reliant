@@ -9,199 +9,293 @@ https://github.com/mjt1701/Reliant.git
 */
 
 #include "Arduino.h"
-#include "SoftwareSerial.h"		 //SOftware Serial Bus to support DFPlayer
-#include "DFRobotDFPlayerMini.h" //DFRobot DFPlayer Library
-#include <Adafruit_NeoPixel.h>	 //Adafruit NeoPixel Library
 #include <EEPROM.h>
+#include <Adafruit_NeoPixel.h>
 
 #include "global.h"
 #include "LEDStrip.h"
 #include "SoundPlayer.h"
 #include "ButtonHandler.h"
 
+// Volume settings
+const uint8_t volMax = 30;
+const unsigned long volumeHoldDelay = 750;
+const unsigned long volumeRepeatDelay = 500;
+const unsigned long volumeExitTimeout = 3500;
 
-
+// Hardware objects
 LEDStrip shieldLED(shieldDataPin, shieldLEDnum, SHIELD_LED_TYPE);
-LEDStrip shipLED(shipDataPin, shipLEDnum, SHIP_LED_TYPE); // or NEO_RGBW + NEO_KHZ800 later if needed
-ButtonHandler button(buttonPin);  
+LEDStrip shipLED(shipDataPin, shipLEDnum, SHIP_LED_TYPE);
+ButtonHandler button(buttonPin);
 SoundPlayer sound(rxPin, txPin);
 
+// Volume-mode tracking
+bool volumeModeInitialized = false;
+bool volumeButtonWasPressed = false;
+bool volumeHoldStarted = false;
+
+unsigned long volumePressStart = 0;
+unsigned long lastVolumeRepeat = 0;
+unsigned long lastVolumeInteraction = 0;
+
+// Update the shield LEDs to show the current volume.
+// Volume level and number of illuminated LEDs are identical.
+void updateVolumeDisplay()
+{
+	shieldLED.clear();
+
+	for (uint8_t i = 0; i < sound.getVolume(); i++)
+	{
+		shieldLED.setPixelColor(i, 0, 255, 0, 0);
+	}
+}
+
+// Increase volume, wrapping from maximum back to zero.
+void incrementVolume()
+{
+	uint8_t newVolume = sound.getVolume();
+
+	if (newVolume >= volMax)
+	{
+		newVolume = 0;
+	}
+	else
+	{
+		newVolume++;
+	}
+
+	sound.setVolume(newVolume);
+	updateVolumeDisplay();
+}
+
+// Initialize hardware and load saved volume.
 void setup()
 {
 	sound.begin();
 
-	Serial.begin(9600); // Setup Serial Monitor
-
+	Serial.begin(9600);
 	Serial.println("Starting Program");
 
-	//	initializeLEDstrips();
 	shieldLED.begin(shieldMaxBright);
 	shipLED.begin(shipMaxBright);
 
-	// Startup indicator: turn both strips on for 2 seconds
-	shieldLED.fillColor(shieldRedValue, shieldGreenValue, shieldBlueValue, shieldWhiteValue);
-	shipLED.fillColor(shipRedValue, shipGreenValue, shipBlueValue, shipWhiteValue);
+	// Startup indicator
+	shieldLED.fillColor(
+		shieldRedValue,
+		shieldGreenValue,
+		shieldBlueValue,
+		shieldWhiteValue);
+
+	shipLED.fillColor(
+		shipRedValue,
+		shipGreenValue,
+		shipBlueValue,
+		shipWhiteValue);
+
 	delay(2000);
 
 	shieldLED.clear();
 	shipLED.clear();
 
+	// Load saved volume. Use the default if EEPROM contains
+	// a value outside the valid volume range.
 	uint8_t savedVol = EEPROM.read(VOLUME_EEPROM_ADDR);
-    savedVol = constrain(savedVol, 0, 30);  // Safety
-    sound.setVolume(savedVol);
+
+	if (savedVol > volMax)
+	{
+		savedVol = 15;
+	}
+
+	sound.setVolume(savedVol);
 }
 
-// ********************************************* LOOP starts
+// Main program loop
 void loop()
 {
 	button.update();
 
+	// Read and clear button events once per loop.
+	// Events that are not relevant to the current state are discarded.
+	bool shortPressed = button.wasShortPressed();
+	bool longPressed = button.wasLongPressed();
+	bool veryLongPressed = button.wasVeryLongPressed();
+
 	switch (shldState)
 	{
-
-	case initial: //  anything that needs done at turn on //todo change to led fades
+	case initial:
+	{
 		shldState = buttonPressFile1;
 		Serial.println(shldState);
-
 		break;
+	}
 
-	case buttonPressFile1: //  wait for buttonpress to start
+	// Standby:
+	// Short press = segmented scenario
+	// Long press = full scene
+	// Very long press = volume control
+	case buttonPressFile1:
 	{
-		if (button.wasShortPressed())
+		if (veryLongPressed)
+		{
+			shldState = SET_VOLUME;
+			Serial.println(shldState);
+		}
+		else if (longPressed)
+		{
+			shldState = fullScene;
+			Serial.println(shldState);
+		}
+		else if (shortPressed)
 		{
 			shldState = playFile1;
 			Serial.println(shldState);
 		}
 
-		if (button.wasLongPressed())
-		{
-			shldState = SET_VOLUME;
-			Serial.println(shldState);
-			button.reset();
-		}
+		break;
 	}
 
-	break;
-
-	case playFile1: //  turn on file 1, turn on ship lights
+	case playFile1:
 	{
-		shipLED.fillColor(shipRedValue, shipGreenValue, shipBlueValue, shipWhiteValue);
+		shipLED.fillColor(
+			shipRedValue,
+			shipGreenValue,
+			shipBlueValue,
+			shipWhiteValue);
+
 		sound.play(mp3File1);
+
 		shldState = buttonPressFile2;
 		Serial.println(shldState);
+		break;
 	}
-	break;
 
-	case buttonPressFile2: //  wait for buttonpress  // * more description
+	case buttonPressFile2:
 	{
-		if (button.wasShortPressed())
+		if (shortPressed)
 		{
 			shldState = playFile2;
 			Serial.println(shldState);
 		}
+
+		break;
 	}
-	break;
 
-	case playFile2: //  button hit to launch scene; play file 2 
+	case playFile2:
 	{
-		{
-			buttonPressTime = millis();
-			sound.play(mp3File2);
-			shldState = cueShieldsUp;
-			Serial.println(shldState);
-		}
+		buttonPressTime = millis();
+
+		sound.play(mp3File2);
+
+		shldState = cueShieldsUp;
+		Serial.println(shldState);
+		break;
 	}
-	break;
 
-	case cueShieldsUp: // wait for time to start shields up
+	case cueShieldsUp:
 	{
-		// TODO  does button press need to wait for mp3-1 to complete?  // TODO: Should progression to File 2 wait for File 1 playback to finish?
-
 		if (millis() - buttonPressTime > mp3File2Delay)
 		{
 			shldState = shieldsUp;
 			Serial.println(shldState);
 		}
-	}
-	break;
 
-	case shieldsUp: // turn shield leds on
+		break;
+	}
+
+	case shieldsUp:
 	{
-		if (ledNextTurnOffNum == shieldLEDnum) // is this the last led to go on
+		if (ledNextTurnOffNum == shieldLEDnum)
 		{
-			ledNextTurnOffNum = 0; // Reset for next time
+			ledNextTurnOffNum = 0;
 			shldState = buttonPressFile3;
 			Serial.println(shldState);
 		}
-		else if ((millis() - ledOffTime > ledOffDelay) || (ledNextTurnOffNum == 0)) // Is it time to turn next light off?
-			{
-				shieldLED.setPixelColor(ledNextTurnOffNum, shieldRedValue, shieldGreenValue, shieldBlueValue, shieldWhiteValue);
-				ledNextTurnOffNum++;
-				ledOffTime = millis();
-			}
-			}
-	break;
+		else if ((millis() - ledOffTime > ledOffDelay) ||
+				 (ledNextTurnOffNum == 0))
+		{
+			shieldLED.setPixelColor(
+				ledNextTurnOffNum,
+				shieldRedValue,
+				shieldGreenValue,
+				shieldBlueValue,
+				shieldWhiteValue);
+
+			ledNextTurnOffNum++;
+			ledOffTime = millis();
+		}
+
+		break;
+	}
 
 	case buttonPressFile3:
 	{
-		if (button.wasShortPressed())
+		if (shortPressed)
 		{
 			shldState = playFile3;
 			Serial.println(shldState);
 		}
-	}
-	break;
 
-	case playFile3: //   add comment
+		break;
+	}
+
+	case playFile3:
 	{
 		buttonPressTime = millis();
+
 		sound.play(mp3File3);
+
 		shldState = cueShieldsDown;
 		Serial.println(shldState);
+		break;
 	}
-	break;
 
-	case cueShieldsDown: //  * add comment
+	case cueShieldsDown:
 	{
-		if (millis() - buttonPressTime > mp3File3_1Delay) // is it time to start shields down
+		if (millis() - buttonPressTime > mp3File3_1Delay)
 		{
 			ledOffTime = millis();
 			shldState = shieldsDown;
 			Serial.println(shldState);
 		}
-	}
-	break;
 
-	case shieldsDown: // shields going down
+		break;
+	}
+
+	case shieldsDown:
 	{
-		if (ledNextTurnOffNum == shieldLEDnum) // is this the last led to go out
+		if (ledNextTurnOffNum == shieldLEDnum)
 		{
-			ledNextTurnOffNum = 0; // Reset for next time
+			ledNextTurnOffNum = 0;
 			shldState = cuePhaserFire;
 			Serial.println(shldState);
 		}
-		else if ((millis() - ledOffTime > ledOffDelay) || (ledNextTurnOffNum == 0)) // Is it time to turn next light off?
-			{
-				shieldLED.setPixelColor(ledNextTurnOffNum, 0, 0, 0, 0);
-				ledNextTurnOffNum++;
-				ledOffTime = millis();
-			}
-	}
-	break;
+		else if ((millis() - ledOffTime > ledOffDelay) ||
+				 (ledNextTurnOffNum == 0))
+		{
+			shieldLED.setPixelColor(
+				ledNextTurnOffNum,
+				0, 0, 0, 0);
 
-	case cuePhaserFire: // wait for buttonpress
+			ledNextTurnOffNum++;
+			ledOffTime = millis();
+		}
+
+		break;
+	}
+
+	case cuePhaserFire:
 	{
-		if (millis() - buttonPressTime > mp3File3_2Delay) // is it time to start lightning?
+		if (millis() - buttonPressTime > mp3File3_2Delay)
 		{
 			shldState = firePhasers;
 			Serial.println(shldState);
 		}
-	}
-	break;
 
-	case firePhasers: // Reliant ship lights flicker from being phasered
+		break;
+	}
+
+	case firePhasers:
 	{
-		// fire once at 27 sec
 		shipLED.flash();
 		shipLED.flash();
 		shipLED.flash();
@@ -209,74 +303,114 @@ void loop()
 
 		shldState = initial;
 		Serial.println(shldState);
+		break;
 	}
-	break;
 
-
-	case fullScene: // do the entire scene without pause for
+	case fullScene:
 	{
+		// Temporary indication that full-scene mode was entered.
+		shieldLED.setPixelColor(0, 0, 255, 0, 0);
+		delay(2000);
+
+		shieldLED.clear();
+
+		// Return to standby until full-scene playback is implemented.
+		shldState = initial;
+		Serial.println(shldState);
+
 		break;
 	}
 
-case SET_VOLUME: {
-	//	Serial.println("lets set the volume...");
-
-
-		static bool initialized = false;
-		static unsigned long lastInteraction = 0;
-		static unsigned long lastVolumeChange = 0;
-		const unsigned long volumeCooldown = 750;
-		const unsigned long exitTimeout = 5000;
-	
+	case SET_VOLUME:
+	{
 		unsigned long now = millis();
-	
-		if (!initialized) {
+		bool buttonIsPressed = button.isPressed();
+
+		// Initialize volume mode.
+		if (!volumeModeInitialized)
+		{
 			Serial.println("Entered SET_VOLUME mode");
-			initialized = true;
-			lastInteraction = now;
-			lastVolumeChange = now;
+
+			volumeModeInitialized = true;
+			volumeButtonWasPressed = false;
+			volumeHoldStarted = false;
+
+			lastVolumeInteraction = now;
+
+			updateVolumeDisplay();
 		}
-	
-		// Volume Up – short press
-		if (button.wasShortPressed() && (now - lastVolumeChange > volumeCooldown)) {
-			sound.volumeUp();
-			lastVolumeChange = now;
-			lastInteraction = now;
-			shipLED.fillColor(0,255,0,0);
-			delay(500);
-			shipLED.clear();
-			Serial.println("Volume UP");
+
+		// Detect the beginning of a button press.
+		if (buttonIsPressed && !volumeButtonWasPressed)
+		{
+			volumeButtonWasPressed = true;
+			volumePressStart = now;
+			lastVolumeRepeat = now;
+			volumeHoldStarted = false;
+
+			lastVolumeInteraction = now;
 		}
-	
-		// Volume Down – long press hold
-		if (button.wasLongPressStart() && (now - lastVolumeChange > volumeCooldown)) {
-			sound.volumeDown();
-			lastVolumeChange = now;
-			lastInteraction = now;
-			shipLED.fillColor(255,0,0,0);
-			delay(500);
-			shipLED.clear();
-			Serial.println("Volume DOWN");
+
+		// Handle a held button.
+		if (buttonIsPressed)
+		{
+			if (!volumeHoldStarted &&
+				(now - volumePressStart >= volumeHoldDelay))
+			{
+				incrementVolume();
+
+				volumeHoldStarted = true;
+				lastVolumeRepeat = now;
+				lastVolumeInteraction = now;
+			}
+			else if (volumeHoldStarted &&
+					 (now - lastVolumeRepeat >= volumeRepeatDelay))
+			{
+				incrementVolume();
+
+				lastVolumeRepeat = now;
+				lastVolumeInteraction = now;
+			}
 		}
-	
-		// Exit after inactivity
-		if (now - lastInteraction > exitTimeout) {
+
+		// Detect button release.
+		if (!buttonIsPressed && volumeButtonWasPressed)
+		{
+			volumeButtonWasPressed = false;
+			lastVolumeInteraction = now;
+
+			// A short tap increments volume.
+			// If holding already caused increments, do not
+			// count the resulting short-press event again.
+			if (!volumeHoldStarted && shortPressed)
+			{
+				incrementVolume();
+				lastVolumeInteraction = now;
+			}
+
+			volumeHoldStarted = false;
+		}
+
+		// Exit after inactivity, but never while the button
+		// is still being held.
+		if (!buttonIsPressed &&
+			(now - lastVolumeInteraction >= volumeExitTimeout))
+		{
 			Serial.println("Exiting SET_VOLUME mode");
-			EEPROM.update(VOLUME_EEPROM_ADDR, sound.getVolume());
-			
-			// Do all cleanup here
+
+			EEPROM.update(
+				VOLUME_EEPROM_ADDR,
+				sound.getVolume());
+
+			shieldLED.clear();
+
+			volumeModeInitialized = false;
+			button.reset();
+
 			shldState = initial;
-			initialized = false;
-			button.reset(); // This clears stale long/short flags
 		}
-	
+
 		break;
 	}
-	
-	
-	
-
 	}
-
-	} 
-	// ==============  END void(loop)  =======================
+}
